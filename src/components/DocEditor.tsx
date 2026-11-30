@@ -131,7 +131,7 @@ export const DocEditor: React.FC<DocEditorProps> = ({ src, title, onSave, onClos
   );
 
   return (
-    <div className="fixed inset-0 z-[80] bg-slate-900 flex flex-col">
+    <div className="fixed inset-0 z-[80] bg-slate-900 flex flex-col h-[100dvh] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <div className="flex items-center gap-2 px-3 py-2 text-white">
         <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer" title="Cerrar sin guardar">
           <X className="w-5 h-5" />
@@ -261,8 +261,8 @@ const SignaturePad: React.FC<{ onDone: (img: HTMLImageElement) => void; onCancel
     img.src = t.toDataURL('image/png');
   };
   return (
-    <div className="fixed inset-0 z-[90] bg-black/60 flex items-center justify-center p-3">
-      <div className="bg-white rounded-2xl p-3 w-full max-w-lg space-y-2">
+    <div className="fixed inset-0 z-[90] bg-black/60 flex items-center justify-center p-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))] overflow-y-auto">
+      <div className="bg-white rounded-2xl p-3 w-full max-w-lg space-y-2 my-auto">
         <div className="font-bold text-slate-800 text-sm">Firma con el dedo</div>
         <canvas
           ref={ref}
