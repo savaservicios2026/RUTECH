@@ -76,12 +76,12 @@ service cloud.firestore {
       // Technicians see the stock and its orders
       allow read: if isTech() && section in stockSections() && section != 'importador';
     }
-    // Technicians add products and register stock in/out from the phone (no deletes)
+    // Technicians manage products and stock in/out from the phone, deletes included
     match /productos/{id} {
-      allow create, update: if isTech();
+      allow create, update, delete: if isTech();
     }
     match /movimientos/{id} {
-      allow create: if isTech() && request.resource.data.autor == request.auth.token.email;
+      allow create, update, delete: if isTech();
     }
     function stockSections() { return ['productos', 'movimientos', 'pedidosProveedor', 'pedidosCliente', 'solicitudes', 'proveedores', 'importador']; }
     // The mail and WhatsApp importers sign in as this user (no role in RUTECH): they only add quote requests
