@@ -1418,7 +1418,7 @@ export default function App() {
           />
         )}
 
-        {canEdit && stockOpened && <StockView hidden={currentTab !== 'stock'} />}
+        {stockOpened && <StockView hidden={currentTab !== 'stock'} />}
 
         {currentTab === 'workorders' && (
           <WorkOrdersView

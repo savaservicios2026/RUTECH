@@ -76,8 +76,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   const main: AppTab[] = isTechnician
     ? ['worker', 'map', 'workorders', 'tickets']
     : ['map', 'worker', 'tickets', 'deliveries'];
-  // Stock is the office's warehouse app
-  const rest = (Object.keys(TABS) as AppTab[]).filter((t) => !main.includes(t) && (t !== 'stock' || canEdit));
+  // Pedidos (warehouse stock) is open to the office and the technicians
+  const rest = (Object.keys(TABS) as AppTab[]).filter((t) => !main.includes(t));
 
   const badge = (tab: AppTab) =>
     tab === 'tickets' ? newTicketsCount : tab === 'deliveries' ? pendingDeliveriesCount : tab === 'vans' ? vanWarningsCount : tab === 'services' ? unassignedCount : 0;

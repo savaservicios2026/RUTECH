@@ -404,7 +404,6 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </button>
 
-          {canEdit && (
           <button
             onClick={() => setCurrentTab('stock')}
             className={`flex items-center gap-2 py-2 px-3 lg:px-2.5 text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
@@ -416,7 +415,6 @@ export const Header: React.FC<HeaderProps> = ({
             <Boxes className="w-4 h-4" />
             <span>Pedidos</span>
           </button>
-          )}
 
           <button
             onClick={() => setCurrentTab('analytics')}
