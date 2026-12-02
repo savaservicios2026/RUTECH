@@ -270,6 +270,57 @@ export default function App() {
     updateDelivery(d.id, { status: 'entregada' });
   };
 
+  // Partial delivery (Pablo, 2026-12-02): the delivered part becomes its own delivered record with its
+  // own work order, and the original stays in Entregas with only what is still to deliver
+  const markDeliveryPartial = (d: Delivery, delivered: string, remaining: string, split?: { delivered: Delivery['checklist']; remaining: Delivery['checklist'] }) => {
+    if (!canEdit) return showToast(READ_ONLY_MESSAGE);
+    const now = new Date();
+    const partId = `${d.id}-p${now.getTime().toString(36)}`;
+    const today = now.toISOString().split('T')[0];
+    const dayText = now.toLocaleDateString('es-ES');
+    const partTitle = 'Entrega parcial de material';
+    const partDescription = [`Entregado (entrega parcial): ${delivered}`, `Queda pendiente: ${remaining}`, d.notes].filter(Boolean).join('\n');
+    let serviceId: string;
+    if (d.serviceId && services.some((x) => x.id === d.serviceId)) {
+      serviceId = d.serviceId;
+      setServices(services.map((x) => (x.id === serviceId ? { ...x, title: partTitle, description: partDescription, status: 'completado' } : x)));
+    } else {
+      const job = serviceFromDelivery({ ...d, items: delivered }, null, today);
+      serviceId = job.id;
+      setServices([...services, { ...job, code: `ENT-${partId.slice(-4)}`, title: partTitle, description: partDescription, status: 'completado' }]);
+    }
+    const part: Delivery = {
+      ...d,
+      id: partId,
+      createdAt: now.toISOString(),
+      items: delivered,
+      notes: `Entrega parcial del ${dayText}. Queda pendiente: ${remaining}`,
+      status: 'entregada',
+      serviceId,
+      ready: null,
+      missing: null,
+      checklist: split?.delivered ?? null,
+      partialOf: d.partialOf || d.id,
+    };
+    setDeliveriesState((prev) => [
+      ...prev.map((x) =>
+        x.id === d.id
+          ? {
+              ...x,
+              items: remaining,
+              status: 'pendiente' as const,
+              serviceId: null,
+              ready: null,
+              checklist: split ? split.remaining : x.checklist,
+              notes: [x.notes, `Entrega parcial del ${dayText}: ${delivered}`].filter(Boolean).join('\n'),
+            }
+          : x
+      ),
+      part,
+    ]);
+    showToast('Entrega parcial guardada · el resto sigue en Entregas');
+  };
+
   // The order is packed and ready to go out: tell whoever takes it, and the office
   const markDeliveryReady = (d: Delivery, ready: boolean) => {
     if (access.role !== 'oficina' && access.role !== 'tecnico') return showToast(READ_ONLY_MESSAGE);
@@ -1327,6 +1378,7 @@ export default function App() {
             onCreateSeparate={openSeparateDelivery}
             onRemoveFromRoute={removeDeliveryFromRoute}
             onMarkDelivered={markDeliveryDone}
+            onMarkPartial={markDeliveryPartial}
             onMarkReady={markDeliveryReady}
             onMarkMissing={markDeliveryMissing}
             onMissingNote={updateDeliveryMissing}

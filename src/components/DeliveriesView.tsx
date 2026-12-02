@@ -17,6 +17,7 @@ interface DeliveriesViewProps {
   onCreateSeparate: (delivery: Delivery) => void;
   onRemoveFromRoute: (delivery: Delivery) => void;
   onMarkDelivered: (delivery: Delivery) => void;
+  onMarkPartial: (delivery: Delivery, delivered: string, remaining: string, split?: { delivered: Checklist | null; remaining: Checklist | null }) => void;
   onMarkReady: (delivery: Delivery, ready: boolean) => void;
   onMarkMissing: (delivery: Delivery, items: string | null) => void;
   onMissingNote: (delivery: Delivery, patch: { ordered?: boolean; note?: string }) => void;
@@ -237,6 +238,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   onCreateSeparate,
   onRemoveFromRoute,
   onMarkDelivered,
+  onMarkPartial,
   onMarkReady,
   onMarkMissing,
   onMissingNote,
@@ -251,6 +253,16 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [missingFor, setMissingFor] = useState<string | null>(null); // delivery whose missing material is being written
   const [missingText, setMissingText] = useState('');
+  const [partialFor, setPartialFor] = useState<string | null>(null); // delivery being partly delivered
+  const [partialText, setPartialText] = useState('');
+  const [partialRest, setPartialRest] = useState('');
+  const [partialQty, setPartialQty] = useState<Record<string, number>>({}); // units delivered now, per checklist item
+  const openPartial = (d: Delivery) => {
+    setPartialFor(d.id);
+    setPartialText('');
+    setPartialRest(d.items);
+    setPartialQty(Object.fromEntries((d.checklist?.items || []).map((it) => [it.id, Math.min(it.qty, it.ok ? it.qty : it.loaded || 0)])));
+  };
   const [noteDraft, setNoteDraft] = useState<Record<string, string>>({}); // office note being written, per delivery
 
   const withStatus = useMemo(
@@ -365,12 +377,13 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                 </div>
 
                 <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-xs text-amber-900">
-                  <span className="font-bold">📦 Material:</span> {d.items}
+                  {d.partialOf && <div className="mb-1 inline-block px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 font-bold text-[11px]">Entrega parcial</div>}
+                  <div><span className="font-bold">📦 Material:</span> {d.items}</div>
                   {d.notes && <div className="text-slate-600 mt-1">{d.notes}</div>}
                 </div>
 
                 <div className="text-xs">
-                  <AttachmentsBox serviceId={d.id} section="servicio" title="Documentos" />
+                  <AttachmentsBox serviceId={d.partialOf || d.id} section="servicio" title="Documentos" />
                 </div>
 
                 {status !== 'entregada' && (
@@ -551,16 +564,95 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   <div className="p-2 rounded-lg text-xs bg-emerald-50 text-emerald-800 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Entregada</div>
                 )}
 
+                {canEdit && status !== 'entregada' && partialFor === d.id && (() => {
+                  const items = d.checklist?.items || [];
+                  const useList = items.length > 0;
+                  const label = (text: string, n: number) => `${n} × ${text}`;
+                  const deliveredText = useList ? items.filter((it) => (partialQty[it.id] || 0) > 0).map((it) => label(it.text, partialQty[it.id])).join(', ') : partialText.trim();
+                  const restText = useList ? items.filter((it) => it.qty - (partialQty[it.id] || 0) > 0).map((it) => label(it.text, it.qty - (partialQty[it.id] || 0))).join(', ') : partialRest.trim();
+                  const save = () => {
+                    if (!useList) return onMarkPartial(d, deliveredText, restText);
+                    const split = (pick: (it: (typeof items)[number]) => number): Checklist | null => {
+                      const list = items.map((it) => ({ ...it, qty: pick(it), loaded: Math.min(it.loaded || 0, pick(it)) })).filter((it) => it.qty > 0);
+                      return list.length ? { from: d.checklist?.from, items: list } : null;
+                    };
+                    onMarkPartial(d, deliveredText, restText, {
+                      delivered: split((it) => partialQty[it.id] || 0),
+                      remaining: split((it) => it.qty - (partialQty[it.id] || 0)),
+                    });
+                  };
+                  return (
+                    <div className="p-2.5 rounded-lg bg-violet-50 border border-violet-300 text-xs space-y-2">
+                      <div className="font-bold text-violet-900">Entrega parcial</div>
+                      {useList ? (
+                        <>
+                          <div className="text-violet-900">¿Cuántas unidades de cada artículo se entregan ahora?</div>
+                          <div className="space-y-1">
+                            {items.map((it) => (
+                              <div key={it.id} className="flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={it.qty}
+                                  value={partialQty[it.id] ?? 0}
+                                  onChange={(e) => setPartialQty((q) => ({ ...q, [it.id]: Math.max(0, Math.min(it.qty, Number(e.target.value) || 0)) }))}
+                                  className="w-14 bg-white border border-violet-200 rounded-lg px-2 py-1 text-sm"
+                                />
+                                <span className="text-slate-700">de {it.qty} · {it.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {restText && <div className="text-slate-600"><span className="font-semibold">Queda pendiente:</span> {restText}</div>}
+                        </>
+                      ) : (
+                        <>
+                          <label className="block font-semibold text-violet-900">¿Qué se entrega ahora?</label>
+                          <textarea
+                            className="w-full bg-white border border-violet-200 rounded-lg px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                            rows={2}
+                            autoFocus
+                            value={partialText}
+                            onChange={(e) => setPartialText(e.target.value)}
+                            placeholder="Ej. 1 rack y 5 pares de mancuernas"
+                          />
+                          <label className="block font-semibold text-violet-900">¿Qué queda pendiente?</label>
+                          <textarea
+                            className="w-full bg-white border border-violet-200 rounded-lg px-2.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-400"
+                            rows={2}
+                            value={partialRest}
+                            onChange={(e) => setPartialRest(e.target.value)}
+                          />
+                        </>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          disabled={!deliveredText || !restText}
+                          onClick={() => {
+                            save();
+                            setPartialFor(null);
+                          }}
+                          className="px-3 py-1.5 bg-violet-600 text-white rounded-lg font-bold cursor-pointer disabled:opacity-50"
+                        >Guardar entrega parcial</button>
+                        <button onClick={() => setPartialFor(null)} className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-lg font-semibold cursor-pointer">Cancelar</button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {canEdit && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-slate-100 text-xs">
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
                     {status === 'planificada' && (
                       <>
                         <button onClick={() => onMarkDelivered(d)} className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">Marcar entregada</button>
+                        <button onClick={() => openPartial(d)} className="px-2.5 py-1.5 bg-violet-100 text-violet-800 rounded-lg font-semibold cursor-pointer">Entrega parcial</button>
                         <button onClick={() => onRemoveFromRoute(d)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold cursor-pointer">Quitar de la ruta</button>
                       </>
                     )}
                     {status === 'pendiente' && (
-                      <button onClick={() => onMarkDelivered(d)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold cursor-pointer">Ya entregada</button>
+                      <>
+                        <button onClick={() => onMarkDelivered(d)} className="px-2.5 py-1.5 bg-slate-100 text-slate-700 rounded-lg font-semibold cursor-pointer">Ya entregada</button>
+                        <button onClick={() => openPartial(d)} className="px-2.5 py-1.5 bg-violet-100 text-violet-800 rounded-lg font-semibold cursor-pointer">Entrega parcial</button>
+                      </>
                     )}
                     <div className="ml-auto flex items-center gap-1">
                       <button onClick={() => setEditing(d)} className="p-1.5 text-slate-500 hover:text-blue-600 rounded-lg cursor-pointer" title="Editar"><Edit className="w-4 h-4" /></button>

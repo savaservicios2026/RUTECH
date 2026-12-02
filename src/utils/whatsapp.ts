@@ -151,7 +151,7 @@ export function notifyNewDeliveries(deliveries: Delivery[], s: WhatsappSettings 
   const to = targets(s, techs, 'deliveries');
   if (!to.length) return;
   for (const d of deliveries) {
-    if (!fresh(d.createdAt, OTHERS_SINCE)) continue;
+    if (d.partialOf || d.status === 'entregada' || !fresh(d.createdAt, OTHERS_SINCE)) continue; // the delivered half of a partial delivery is not a new order
     for (const r of to) sendOnce(`dl_${d.id}_${r.key}`, { delivery: d.id }, url(r, deliveryLines(d)));
   }
 }
