@@ -265,36 +265,18 @@ export default function App() {
     updateDelivery(d.id, { status: 'pendiente', serviceId: null });
   };
 
-  // A delivered order always leaves a closed job with its work order, so it shows in Partes (Pablo, 2026-12-02)
-  const deliveryReport = (job: ServiceJob, notes: string): ServiceJob['inSituReport'] => {
-    if (job.inSituReport?.outcome) return job.inSituReport; // the technician already filled the work order
-    const now = new Date();
-    const tech = technicians.find((t) => t.id === job.assignedTechnicianId);
-    return {
-      ...(job.inSituReport || {}),
-      completedAt: now.toTimeString().slice(0, 5),
-      technicalNotes: notes,
-      materialsUsed: job.inSituReport?.materialsUsed || [],
-      incidentType: 'none',
-      outcome: 'resuelto',
-      ...(tech ? { technicianName: tech.name } : {}),
-      updatedAt: now.toISOString(),
-    };
-  };
-
+  // A delivery marked as delivered always has its own service; the work order stays open until the
+  // technician hands it over and the customer signs (Pablo, 2026-12-02)
   const markDeliveryDone = (d: Delivery) => {
     if (!canEdit) return showToast(READ_ONLY_MESSAGE);
-    const notes = `Entregado: ${d.items}`;
-    const existing = d.serviceId ? services.find((x) => x.id === d.serviceId) : undefined;
-    if (existing) {
-      setServices(services.map((x) => (x.id === existing.id ? { ...x, status: 'completado', inSituReport: deliveryReport(x, notes) } : x)));
+    if (d.serviceId && services.some((x) => x.id === d.serviceId)) {
       updateDelivery(d.id, { status: 'entregada' });
     } else {
       const job = serviceFromDelivery(d, null, new Date().toISOString().split('T')[0]);
-      setServices([...services, { ...job, status: 'completado', inSituReport: deliveryReport(job, notes) }]);
+      setServices([...services, job]);
       updateDelivery(d.id, { status: 'entregada', serviceId: job.id });
     }
-    showToast('Entrega hecha · guardada en Servicios y Partes');
+    showToast('Entrega guardada · su servicio queda en Servicios para cerrar el parte con la firma');
   };
 
   // Partial delivery (Pablo, 2026-12-02): the delivered part becomes its own delivered record with its
@@ -310,11 +292,11 @@ export default function App() {
     let serviceId: string;
     if (d.serviceId && services.some((x) => x.id === d.serviceId)) {
       serviceId = d.serviceId;
-      setServices(services.map((x) => (x.id === serviceId ? { ...x, title: partTitle, description: partDescription, status: 'completado', inSituReport: deliveryReport(x, partDescription) } : x)));
+      setServices(services.map((x) => (x.id === serviceId ? { ...x, title: partTitle, description: partDescription } : x)));
     } else {
       const job = serviceFromDelivery({ ...d, items: delivered }, null, today);
       serviceId = job.id;
-      setServices([...services, { ...job, code: `ENT-${partId.slice(-4)}`, title: partTitle, description: partDescription, status: 'completado', inSituReport: deliveryReport(job, partDescription) }]);
+      setServices([...services, { ...job, code: `ENT-${partId.slice(-4)}`, title: partTitle, description: partDescription }]);
     }
     const part: Delivery = {
       ...d,
@@ -345,7 +327,7 @@ export default function App() {
       ),
       part,
     ]);
-    showToast('Entrega parcial guardada en Servicios y Partes · el resto sigue en Entregas');
+    showToast('Entrega parcial guardada · su servicio queda en Servicios y el resto sigue en Entregas');
   };
 
   // The order is packed and ready to go out: tell whoever takes it, and the office
