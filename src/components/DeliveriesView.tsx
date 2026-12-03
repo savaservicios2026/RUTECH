@@ -539,7 +539,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                           </a>
                         )}
                         {canMarkReady && (
-                          <button onClick={() => onMarkReady(d, false)} className="px-2.5 py-1.5 bg-white border border-emerald-300 text-emerald-800 rounded-lg font-semibold cursor-pointer">Deshacer</button>
+                          <>
+                            {/* An order marked ready by mistake goes back (Pablo, 2026-12-03) */}
+                            <button onClick={() => onMarkReady(d, false)} className="px-2.5 py-1.5 bg-white border border-amber-300 text-amber-800 rounded-lg font-semibold cursor-pointer">↩️ No está listo: volver a preparar</button>
+                            <button onClick={() => { setMissingText(''); setMissingFor(d.id); }} className="px-2.5 py-1.5 bg-white border border-rose-300 text-rose-700 rounded-lg font-semibold cursor-pointer">⚠️ Falta material</button>
+                          </>
                         )}
                       </div>
                     </div>
