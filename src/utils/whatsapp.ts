@@ -90,6 +90,17 @@ const deliveryLines = (d: Delivery) => [
   `Notas: ${d.notes?.trim() || '—'}`,
   `Entregar antes de: ${fmtDate(d.deadline) || 'sin fecha'}`,
   d.location?.address ? `Dirección: ${d.location.address}` : '',
+  d.storage ? `Ubicación en almacén: ${d.storage}` : '',
+  d.missing ? `Falta por llegar: ${d.missing.items}` : '',
+];
+
+const arrivedLines = (d: Delivery) => [
+  `📬 *Ha llegado el material*`,
+  `Pedido: ${d.facility || d.customerName}`,
+  `Faltaba: ${d.arrived?.items || ''}`,
+  `Material a entregar: ${d.items}`,
+  d.storage ? `Ubicación en almacén: ${d.storage}` : '',
+  `Ya se puede preparar.`,
 ];
 
 const serviceLines = (j: ServiceJob, techs: Technician[]) => {
@@ -163,5 +174,25 @@ export function notifyNewServices(services: ServiceJob[], s: WhatsappSettings | 
     if (j.kind === 'nave' || j.teamParentId || !fresh(j.createdAt, OTHERS_SINCE)) continue;
     const team = j.assignedTechnicianIds?.length ? j.assignedTechnicianIds : j.assignedTechnicianId ? [j.assignedTechnicianId] : [];
     for (const r of to) if (team.includes(r.key)) sendOnce(`sv_${j.id}_${r.key}`, { number: j.code }, url(r, serviceLines(j, techs)));
+  }
+}
+
+/** The missing material of an order has arrived: the technicians who hear about deliveries and the
+ *  one who noted it missing are told it can be prepared (Pablo, 2026-12-03). */
+export function notifyMaterialArrived(deliveries: Delivery[], s: WhatsappSettings | undefined, techs: Technician[]) {
+  if (!s || s.enabled === false) return;
+  const base = targets(s, techs, 'deliveries');
+  for (const d of deliveries) {
+    const a = d.arrived;
+    if (!a || d.missing || d.status === 'entregada' || !fresh(a.at, OTHERS_SINCE)) continue;
+    const to = [...base];
+    const reporter = a.reportedBy ? techs.find((t) => t.email?.toLowerCase() === a.reportedBy!.toLowerCase()) : undefined;
+    if (reporter && !to.some((r) => r.key === reporter.id)) {
+      const r = recipientFor(s, reporter, techs);
+      const phone = normalizePhone(r.phone || reporter.phone);
+      if (r.apikey && phone) to.push({ key: reporter.id, phone, apikey: r.apikey, provider: r.provider || s.provider });
+    }
+    const stamp = a.at.replace(/\D/g, '');
+    for (const r of to) sendOnce(`ma_${d.id}_${stamp}_${r.key}`, { delivery: d.id }, url(r, arrivedLines(d)));
   }
 }

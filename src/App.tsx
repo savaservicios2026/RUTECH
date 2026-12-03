@@ -35,7 +35,7 @@ import { ExportModal } from './components/ExportModal';
 import { AnalyticsView } from './components/AnalyticsView';
 import { NotificationsModal } from './components/NotificationsModal';
 import { useCloudCollection } from './utils/cloudSync';
-import { notifyNewDeliveries, notifyNewServices, notifyNewTickets, WhatsappSettings } from './utils/whatsapp';
+import { notifyMaterialArrived, notifyNewDeliveries, notifyNewServices, notifyNewTickets, WhatsappSettings } from './utils/whatsapp';
 import { expandTeams, collapseTeams, teamIds, baseIdOf } from './utils/teams';
 import { placeFlexibleJob } from './utils/placement';
 import { useAccess, READ_ONLY_MESSAGE, TECHNICIAN_EDITABLE_FIELDS } from './utils/access';
@@ -216,6 +216,7 @@ export default function App() {
   useCloudCollection('deliveries', deliveries, setDeliveriesState);
   useEffect(() => {
     if (canEdit) notifyNewDeliveries(deliveries, whatsapp, technicians);
+    if (canEdit) notifyMaterialArrived(deliveries, whatsapp, technicians);
   }, [canEdit, deliveries, whatsapp, technicians]);
   const [convertingDeliveryId, setConvertingDeliveryId] = useState<string | null>(null);
 
@@ -359,6 +360,25 @@ export default function App() {
     updateDelivery(d.id, { missing: { items, at: new Date().toISOString(), by: access.email || undefined, ...keep }, ready: null });
     notifyTechnician('all', '⚠️ Falta material', `${d.facility || d.customerName}: ${items}`);
     showToast('Anotado · avisado a la oficina');
+  };
+
+  // The office marks that the missing material has arrived: the order goes back to be prepared and
+  // the technician who noted it (and the crew of its route) are told (Pablo, 2026-12-03)
+  const markMaterialArrived = (d: Delivery) => {
+    if (!canEdit) return showToast(READ_ONLY_MESSAGE);
+    if (!d.missing) return;
+    const reporter = technicians.find((t) => d.missing?.by && t.email?.toLowerCase() === d.missing.by.toLowerCase());
+    const job = d.serviceId ? services.find((x) => x.id === d.serviceId) : undefined;
+    const crew = job ? Array.from(new Set([job.assignedTechnicianId, ...(job.assignedTechnicianIds || [])].filter(Boolean) as string[])) : [];
+    const told = Array.from(new Set([...(reporter ? [reporter.id] : []), ...crew]));
+    updateDelivery(d.id, {
+      missing: null,
+      ready: null,
+      arrived: { items: d.missing.items, at: new Date().toISOString(), by: access.email || undefined, ...(reporter?.email ? { reportedBy: reporter.email } : {}) },
+    });
+    const text = `${d.facility || d.customerName}: ha llegado ${d.missing.items}. Ya se puede preparar.${d.storage ? ` Está en: ${d.storage}.` : ''}`;
+    (told.length ? told : technicians.map((t) => t.id)).forEach((id) => notifyTechnician(id, '📬 Ha llegado el material', text));
+    showToast('Material recibido · avisado al técnico');
   };
 
   // The office notes whether the missing material is ordered, or adds a remark (Pablo, 2026-11-20)
@@ -1391,6 +1411,7 @@ export default function App() {
             onMarkReady={markDeliveryReady}
             onMarkMissing={markDeliveryMissing}
             onMissingNote={updateDeliveryMissing}
+            onMaterialArrived={markMaterialArrived}
             onPrepareAtNave={(d, on) => {
               if (access.role !== 'oficina') return showToast(READ_ONLY_MESSAGE);
               updateDelivery(d.id, { prepareAtNave: on });

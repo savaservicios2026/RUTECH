@@ -349,6 +349,8 @@ export interface Delivery {
   } | null; // material a technician found missing (Pablo, 2026-11-20)
   checklist?: DeliveryChecklist | null; // articles read from the attached quote, ticked while loading
   prepareAtNave?: boolean; // the order is prepared at the warehouse even if delivered elsewhere (Pablo, 2026-11-23)
+  storage?: string; // where the order (e.g. a pallet) sits in the warehouse (Pablo, 2026-12-03)
+  arrived?: { items: string; at: string; by?: string; reportedBy?: string } | null; // the missing material has arrived; the technician is told (Pablo, 2026-12-03)
   partialOf?: string; // this record is the delivered part of a partial delivery; the rest stays in that delivery (Pablo, 2026-12-02)
 }
 

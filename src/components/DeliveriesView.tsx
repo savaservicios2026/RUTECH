@@ -21,6 +21,7 @@ interface DeliveriesViewProps {
   onMarkReady: (delivery: Delivery, ready: boolean) => void;
   onMarkMissing: (delivery: Delivery, items: string | null) => void;
   onMissingNote: (delivery: Delivery, patch: { ordered?: boolean; note?: string }) => void;
+  onMaterialArrived: (delivery: Delivery) => void;
   onChecklist: (delivery: Delivery, checklist: Checklist) => void;
   onPrepareAtNave: (delivery: Delivery, on: boolean) => void;
   userEmail?: string;
@@ -31,7 +32,7 @@ interface DeliveriesViewProps {
 type Tab = 'preparar' | 'falta' | 'listo' | 'asignada' | 'entregada';
 const TABS: [Tab, string, string, string][] = [
   ['preparar', '📦 Pendientes de preparar', 'bg-amber-500 text-white', 'bg-amber-50 text-amber-900 border border-amber-200'],
-  ['falta', '⚠️ Falta material', 'bg-rose-600 text-white', 'bg-rose-50 text-rose-900 border border-rose-200'],
+  ['falta', '⚠️ Falta material / por llegar', 'bg-rose-600 text-white', 'bg-rose-50 text-rose-900 border border-rose-200'],
   ['listo', '✅ Listas para salir', 'bg-emerald-600 text-white', 'bg-emerald-50 text-emerald-900 border border-emerald-200'],
   ['asignada', '🚐 Asignadas', 'bg-blue-600 text-white', 'bg-blue-50 text-blue-900 border border-blue-200'],
   ['entregada', '✓ Entregadas', 'bg-slate-800 text-white', 'bg-slate-50 text-slate-700 border border-slate-200'],
@@ -75,6 +76,8 @@ const EMPTY_FORM = {
   notes: '',
   deadline: '',
   estimatedMinutes: 20,
+  storage: '',
+  pending: '',
 };
 
 const inputClass = 'w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500';
@@ -97,9 +100,10 @@ function savedCustomers(deliveries: Delivery[]): SavedCustomer[] {
 const DeliveryForm: React.FC<{
   initial: Delivery | null;
   customers: SavedCustomer[];
+  userEmail?: string;
   onCancel: () => void;
   onSave: (d: Delivery) => void;
-}> = ({ initial, customers, onCancel, onSave }) => {
+}> = ({ initial, customers, userEmail, onCancel, onSave }) => {
   // Fixed id so documents can be attached before the delivery is saved
   const [deliveryId] = useState(() => initial?.id || `ent-${Date.now()}`);
   const [form, setForm] = useState(() =>
@@ -114,6 +118,8 @@ const DeliveryForm: React.FC<{
           notes: initial.notes || '',
           deadline: initial.deadline || '',
           estimatedMinutes: initial.estimatedMinutes,
+          storage: initial.storage || '',
+          pending: '',
         }
       : EMPTY_FORM
   );
@@ -160,6 +166,11 @@ const DeliveryForm: React.FC<{
       estimatedMinutes: form.estimatedMinutes || 20,
       status: initial?.status || 'pendiente',
       serviceId: initial?.serviceId ?? null,
+      storage: form.storage.trim(),
+      // Material still to arrive from the supplier, noted when the order is created (Pablo, 2026-12-03)
+      ...(form.pending.trim()
+        ? { missing: { items: form.pending.trim(), at: new Date().toISOString(), by: userEmail || undefined, ordered: true, ...(initial?.missing?.notes ? { notes: initial.missing.notes } : {}) }, ready: null }
+        : {}),
     });
     setSaving(false);
   };
@@ -204,6 +215,16 @@ const DeliveryForm: React.FC<{
             <label><span className="block text-xs font-bold text-slate-600 mb-1">Entregar antes de (opcional)</span><input className={inputClass} type="date" value={form.deadline} onChange={set('deadline')} /></label>
             <label><span className="block text-xs font-bold text-slate-600 mb-1">Tiempo de entrega (min)</span><input className={inputClass} type="number" min={5} step={5} value={form.estimatedMinutes} onChange={set('estimatedMinutes')} /></label>
           </div>
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-600 mb-1">📍 Ubicación en el almacén (opcional)</span>
+            <input className={inputClass} value={form.storage} onChange={set('storage')} placeholder="Ej. pallet junto a la puerta, estantería 3" />
+          </label>
+          {!initial?.missing && (
+            <label className="block">
+              <span className="block text-xs font-bold text-rose-700 mb-1">⚠️ Material que falta por llegar (opcional)</span>
+              <textarea className={inputClass} rows={2} value={form.pending} onChange={set('pending')} placeholder="Déjalo vacío si ya está todo. Ej. faltan 2 discos de 20 kg" />
+            </label>
+          )}
           <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Notas</span><textarea className={inputClass} rows={2} value={form.notes} onChange={set('notes')} placeholder="Horario de recepción, acceso, etc." /></label>
           <div className="text-xs p-3 bg-slate-50 border border-slate-200 rounded-lg">
             <AttachmentsBox serviceId={deliveryId} section="servicio" title="Documentos (parte, albarán, fotos)" />
@@ -242,6 +263,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   onMarkReady,
   onMarkMissing,
   onMissingNote,
+  onMaterialArrived,
   onChecklist,
   onPrepareAtNave,
   userEmail,
@@ -382,6 +404,17 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   {d.notes && <div className="text-slate-600 mt-1">{d.notes}</div>}
                 </div>
 
+                {d.storage && (
+                  <div className="p-2.5 rounded-lg bg-sky-50 border border-sky-300 text-xs text-sky-900"><span className="font-bold">📍 En el almacén:</span> {d.storage}</div>
+                )}
+
+                {status !== 'entregada' && !d.missing && d.arrived && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-xs text-emerald-900">
+                    <span className="font-bold">📬 Ya llegó el material que faltaba:</span> {d.arrived.items}. Ya se puede preparar.
+                    <div className="text-emerald-700 mt-0.5">{new Date(d.arrived.at).toLocaleString('es-ES', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}{d.arrived.by ? ` · ${d.arrived.by.split('@')[0]}` : ''}</div>
+                  </div>
+                )}
+
                 <div className="text-xs">
                   <AttachmentsBox serviceId={d.partialOf || d.id} section="servicio" title="Documentos" />
                 </div>
@@ -474,7 +507,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                     {canMarkReady && (
                       <div className="flex flex-wrap gap-2">
                         <button onClick={() => { setMissingText(d.missing?.items || ''); setMissingFor(d.id); }} className="px-2.5 py-1.5 bg-white border border-rose-300 text-rose-800 rounded-lg font-semibold cursor-pointer">Cambiar</button>
-                        <button onClick={() => onMarkMissing(d, null)} className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">Ya está completo</button>
+                        {canEdit ? (
+                          <button onClick={() => onMaterialArrived(d)} className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">📬 Ha llegado el material</button>
+                        ) : (
+                          <button onClick={() => onMarkMissing(d, null)} className="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold cursor-pointer">Ya está completo</button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -684,6 +721,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         <DeliveryForm
           initial={editing === 'new' ? null : editing}
           customers={savedCustomers(deliveries)}
+          userEmail={userEmail}
           onCancel={() => setEditing(null)}
           onSave={(d) => {
             onSave(d);
